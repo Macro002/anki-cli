@@ -1024,8 +1024,8 @@ class Legacy:
         out = {}
         for name, did in decks:
             c = counts[did]
-            out[did] = {"deck_id": did, "name": name, "new_count": c["new"], "learn_count": c["learning"],
-                        "review_count": c["review"], "total_in_deck": c["total"]}
+            out[str(did)] = {"deck_id": did, "name": name, "new_count": c["new"], "learn_count": c["learning"],
+                             "review_count": c["review"], "total_in_deck": c["total"]}
         return out
 
     def a_deckNameFromId(self, s: Services, p: dict) -> str:
