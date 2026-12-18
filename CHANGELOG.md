@@ -18,6 +18,8 @@
 * The CLI no longer crashes on consoles with a legacy code page (Windows cp1252).
 * Automatic backups (`--backup-minutes`) create the backups folder: until a manual backup
   had made it, every automatic backup failed with "No such file or directory".
+* The legacy `sync` action now fails when media sync fails or doesn't finish in time,
+  like AnkiConnect, instead of returning success with media left unsynced.
 
 ## 0.1.0 — 2026-10-26
 
