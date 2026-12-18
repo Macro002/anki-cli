@@ -114,9 +114,14 @@ class Cards(Base):
                 "newCount": queued.new_count, "learningCount": queued.learning_count,
                 "reviewCount": queued.review_count}
 
-    def _state_parts(self, card, states) -> tuple:
+    def _state_parts(self, card, answers: list[dict]) -> tuple:
+        """What a prediction stands for: the card as stored and what each rating would do to it.
+
+        Not the scheduling states themselves: they also carry the time since the last review,
+        which ticks every second for a learning card, so a token built on them went stale a
+        second after it was made and such a card could not be answered."""
         return (card.id, card.mod, card.queue, card.due, card.ivl, card.left, card.reps,
-                states.SerializeToString().hex(), self.col.sched.today)
+                [answer["interval"] for answer in answers], self.col.sched.today)
 
     def predictions(self, card, states) -> list[dict]:
         labels = self.col._backend.describe_next_states(states)
@@ -144,9 +149,10 @@ class Cards(Base):
     def scheduling_predict(self, cardId: str) -> dict:
         card = self.card(cardId)
         states = self.col._backend.get_scheduling_states(card.id)
+        answers = self.predictions(card, states)
         return {"cardId": str(card.id), "source": "scheduler",
-                "stateToken": self.token("scheduler", self._state_parts(card, states)),
-                "answers": self.predictions(card, states)}
+                "stateToken": self.token("scheduler", self._state_parts(card, answers)),
+                "answers": answers}
 
     def scheduling_getDue(self, cardId: str, includeLearnAhead: bool = False) -> dict:
         card = self.card(cardId)
@@ -191,7 +197,7 @@ class Cards(Base):
         if card.queue < 0 or card.queue == 4:
             raise ApiError("invalidState", "Suspended, buried and preview cards cannot be answered.")
         states = self.col._backend.get_scheduling_states(card.id)
-        self.check_token(stateToken, "scheduler", self._state_parts(card, states),
+        self.check_token(stateToken, "scheduler", self._state_parts(card, self.predictions(card, states)),
                          "The card changed since it was predicted; predict again.")
         self.answer_native(card, rating, states, elapsedMs)
         review_id = self.col.db.scalar("select max(id) from revlog where cid=?", card.id)

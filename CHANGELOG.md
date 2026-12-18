@@ -12,6 +12,9 @@
   an add/edit note form, statistics with a review heatmap and due forecast, sync with
   login and the full-sync choice, and profiles. It works on a local collection or against
   a server.
+* `scheduling.answer` accepts a learning card's prediction token until the card or the
+  outcome of a rating changes. The token used to include the seconds since the last
+  review, so it went stale within a second and such a card could not be answered.
 * The CLI no longer crashes on consoles with a legacy code page (Windows cp1252).
 * Automatic backups (`--backup-minutes`) create the backups folder: until a manual backup
   had made it, every automatic backup failed with "No such file or directory".

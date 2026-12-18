@@ -1,5 +1,6 @@
 """anki-cli extension methods and v1 protocol edge cases."""
 import json
+import time
 
 import pytest
 
@@ -74,6 +75,20 @@ def test_reviewer_session_and_undo(client):
     assert client.rpc("reviewer.get")["card"]["id"] == first
     client.rpc("reviewer.stop")
     assert client.rpc("reviewer.get")["active"] is False
+
+
+def test_prediction_token_outlives_the_clock(client):
+    """A learning card's scheduling states count the seconds since its last review; the token must not."""
+    card = make_notes(client, 1)[0]["cardIds"][0]
+    first = client.rpc("scheduling.predict", cardId=card)
+    client.rpc("scheduling.answer", cardId=card, rating="again", stateToken=first["stateToken"])
+    learning = client.rpc("scheduling.predict", cardId=card)
+    time.sleep(1.1)
+    assert client.rpc("scheduling.predict", cardId=card)["stateToken"] == learning["stateToken"]
+    client.rpc("scheduling.answer", cardId=card, rating="good", stateToken=learning["stateToken"])
+    with pytest.raises(RpcFailure) as failure:  # answered since: the card changed
+        client.rpc("scheduling.answer", cardId=card, rating="good", stateToken=learning["stateToken"])
+    assert failure.value.kind == "conflict"
 
 
 def test_browser_and_editors(client):
