@@ -20,6 +20,8 @@
   had made it, every automatic backup failed with "No such file or directory".
 * The legacy `sync` action now fails when media sync fails or doesn't finish in time,
   like AnkiConnect, instead of returning success with media left unsynced.
+* `serve` accepts a listening socket from systemd socket activation, and `--idle-exit
+  SECONDS` (`ANKICLI_IDLE_EXIT`) exits after that long without a request, never during one.
 
 ## 0.1.0 — 2026-10-26
 
