@@ -107,3 +107,85 @@ def test_legacy_sync_succeeds_without_media(client, monkeypatch):
               "mediaComplete": True}
     monkeypatch.setattr(Sync, "sync_run", lambda self, mode="auto", includeMedia=None: result)
     assert client.legacy("sync") is None
+
+
+class FakeAnkiWeb:
+    """AnkiWeb hands every account its own server (sync12.ankiweb.net …) in the first reply
+    and refuses full syncs and media syncs sent anywhere else. Anki's own sync server never
+    does that, so the end-to-end test above can't catch a sync that ignores it."""
+
+    SHARD = "https://sync12.ankiweb.example/"
+
+    def __init__(self, monkeypatch, required: int = 3):
+        from anki import sync_pb2
+        from anki.collection import Collection
+
+        self.full_syncs, self.media_syncs, self.status_checks = [], [], 0
+        fake = self
+
+        def sync_login(col, username, password, endpoint=None):
+            return sync_pb2.SyncAuth(hkey="hkey", endpoint=endpoint or "")
+
+        def sync_collection(col, auth, sync_media):
+            assert not auth.endpoint, "the first request goes to AnkiWeb's main address"
+            return sync_pb2.SyncCollectionResponse(required=required, new_endpoint=fake.SHARD, server_media_usn=7)
+
+        def sync_status(col, auth):
+            fake.status_checks += 1
+            return sync_pb2.SyncStatusResponse(required=1, new_endpoint="" if auth.endpoint else fake.SHARD)
+
+        def full_upload_or_download(col, *, auth, server_usn, upload):
+            fake.full_syncs.append((auth.endpoint, upload))
+            if auth.endpoint != fake.SHARD:  # what AnkiWeb's main address does
+                raise Exception('HttpError { code: 400, context: "missing original size", source: None }')
+
+        def sync_media(col, auth):
+            fake.media_syncs.append(auth.endpoint)
+
+        for name, fn in (("sync_login", sync_login), ("sync_collection", sync_collection),
+                         ("sync_status", sync_status), ("full_upload_or_download", full_upload_or_download),
+                         ("sync_media", sync_media)):
+            monkeypatch.setattr(Collection, name, fn)
+        monkeypatch.setattr(Collection, "media_sync_status", lambda col: sync_pb2.MediaSyncStatusResponse(active=False))
+
+
+def test_first_ankiweb_sync_uses_the_accounts_own_server(client, monkeypatch):
+    """A first sync after logging in to AnkiWeb downloads the collection (and media) from the
+    server AnkiWeb assigned to the account, not from its main address."""
+    web = FakeAnkiWeb(monkeypatch, required=3)  # 3 = full download
+    client.rpc("sync.login", username="learner@example.com", password="pw")
+    assert client.rpc("sync.account")["endpoint"] is None
+
+    result = client.rpc("sync.run")
+    assert result["outcome"] == "downloaded" and result["mediaComplete"]
+    assert web.full_syncs == [(FakeAnkiWeb.SHARD, False)]
+    assert web.media_syncs == [FakeAnkiWeb.SHARD]
+    assert client.rpc("sync.account")["endpoint"] == FakeAnkiWeb.SHARD
+
+
+def test_explicit_full_sync_right_after_login_finds_the_accounts_server(client, monkeypatch):
+    """sync.run mode=download/upload skips the normal sync, so it asks where the account
+    lives first instead of sending the full sync to AnkiWeb's main address."""
+    web = FakeAnkiWeb(monkeypatch)
+    client.rpc("sync.login", username="learner@example.com", password="pw")
+    assert client.rpc("sync.run", mode="download")["outcome"] == "downloaded"
+    assert web.full_syncs == [(FakeAnkiWeb.SHARD, False)]
+    assert client.rpc("sync.account")["endpoint"] == FakeAnkiWeb.SHARD
+
+    # Known now: no second question.
+    assert client.rpc("sync.run", mode="upload")["outcome"] == "uploaded"
+    assert web.full_syncs[-1] == (FakeAnkiWeb.SHARD, True) and web.status_checks == 1
+
+
+def test_media_only_sync_right_after_login_finds_the_accounts_server(client, monkeypatch):
+    web = FakeAnkiWeb(monkeypatch)
+    client.rpc("sync.login", username="learner@example.com", password="pw")
+    assert client.rpc("sync.media")["mediaComplete"] is True
+    assert web.media_syncs == [FakeAnkiWeb.SHARD]
+
+
+def test_self_hosted_servers_are_not_asked_where_the_account_lives(client, monkeypatch):
+    web = FakeAnkiWeb(monkeypatch)
+    client.rpc("sync.login", username="learner", password="pw", endpoint="http://192.168.1.5:8080/")
+    client.rpc("sync.media")
+    assert web.status_checks == 0 and web.media_syncs == ["http://192.168.1.5:8080/"]
