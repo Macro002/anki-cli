@@ -22,6 +22,11 @@
   like AnkiConnect, instead of returning success with media left unsynced.
 * `serve` accepts a listening socket from systemd socket activation, and `--idle-exit
   SECONDS` (`ANKICLI_IDLE_EXIT`) exits after that long without a request, never during one.
+* The first sync after logging in to AnkiWeb no longer fails with `HttpError { code: 400,
+  context: "missing original size" }`. AnkiWeb assigns each account its own server in its
+  first reply; `sync.run` remembered it but still sent the full sync and the media sync to
+  AnkiWeb's main address, which refuses them. A full sync (`mode=upload`/`download`) or
+  `sync.media` right after logging in now asks AnkiWeb for that server first.
 
 ## 0.1.0 — 2026-10-26
 
